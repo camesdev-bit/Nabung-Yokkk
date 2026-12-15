@@ -40,7 +40,7 @@ jobs:
         shell: bash
         run: |
           if [[ ! -d android ]]; then
-            flutter create . --platforms=android --org id.co.nabungyokkkkk
+            flutter create . --project-name nabung_yokkkkk --platforms=android --org id.co.nabungyokkkkk
           fi
 
       - name: Fetch bundled Manrope font
