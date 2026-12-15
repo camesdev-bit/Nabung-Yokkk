@@ -18,7 +18,7 @@ jobs:
   build:
     name: Analyze, test, and build release APK
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
 
     steps:
       - name: Checkout source
@@ -36,25 +36,78 @@ jobs:
           channel: stable
           cache: true
 
+      - name: Validate Flutter project and package name
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [[ ! -f pubspec.yaml ]]; then
+            echo "::error::pubspec.yaml was not found in the repository root. Put the Flutter project files in the repository root before running this workflow."
+            exit 1
+          fi
+
+          PACKAGE_NAME="$(sed -nE 's/^name:[[:space:]]*([^#]+).*/\1/p' pubspec.yaml | head -n 1 | tr -d "'\"" | xargs)"
+
+          if [[ ! "$PACKAGE_NAME" =~ ^[a-z][a-z0-9_]*$ ]]; then
+            echo "Package name '$PACKAGE_NAME' is invalid. Normalizing it to nabung_yokkkkk."
+            python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          path = Path("pubspec.yaml")
+          content = path.read_text(encoding="utf-8")
+          updated, count = re.subn(
+              r"(?m)^name:\s*.*$",
+              "name: nabung_yokkkkk",
+              content,
+              count=1,
+          )
+          if count != 1:
+              raise SystemExit("Could not find the package name in pubspec.yaml")
+          path.write_text(updated, encoding="utf-8")
+          PY
+            PACKAGE_NAME="nabung_yokkkkk"
+          fi
+
+          echo "PACKAGE_NAME=$PACKAGE_NAME" >> "$GITHUB_ENV"
+          echo "Using Dart package name: $PACKAGE_NAME"
+
       - name: Generate Android project files when missing
         shell: bash
         run: |
+          set -euo pipefail
           if [[ ! -d android ]]; then
-            flutter create . --project-name nabung_yokkkkk --platforms=android --org id.co.nabungyokkkkk
+            flutter create . \
+              --project-name "$PACKAGE_NAME" \
+              --platforms=android \
+              --org id.co.nabungyokkkkk
           fi
 
-      - name: Fetch bundled Manrope font
+      - name: Fetch Manrope font directly
         shell: bash
         run: |
-          if [[ ! -s 'assets/fonts/Manrope[wght].ttf' ]]; then
-            bash scripts/fetch_fonts.sh
+          set -euo pipefail
+          FONT_DIR="assets/fonts"
+          FONT_FILE="$FONT_DIR/Manrope[wght].ttf"
+          mkdir -p "$FONT_DIR"
+
+          if [[ ! -s "$FONT_FILE" ]]; then
+            curl --fail --location --retry 5 --retry-all-errors \
+              --connect-timeout 20 --max-time 120 \
+              "https://raw.githubusercontent.com/google/fonts/main/ofl/manrope/Manrope%5Bwght%5D.ttf" \
+              --output "$FONT_FILE"
+          fi
+
+          if [[ ! -s "$FONT_FILE" ]]; then
+            echo "::error::Manrope font download failed or produced an empty file."
+            exit 1
           fi
 
       - name: Install Flutter dependencies
         run: flutter pub get
 
       - name: Analyze Dart code
-        run: flutter analyze
+        run: flutter analyze --no-pub
 
       - name: Run tests
         run: flutter test --no-pub
